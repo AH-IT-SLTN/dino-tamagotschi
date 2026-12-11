@@ -47,8 +47,10 @@ static float pet_recent = 0;    // stroke pixels in the last moments
 static float last_stroke = -10, last_purr = -10;
 static float egg_wobble = 0, egg_kick = 0;
 static float save_timer = 0, rtc_timer = 0, batt_timer = 0;
-static uint32_t epoch_base = 0;
+static bool clock_ok = false;   // the clock chip answered with a valid time
+static uint32_t epoch_base = 0;  // UTC seconds since 2000 at epoch_base_s
 static float epoch_base_s = 0;
+static bool save_pending = false;
 static int batt_pct = 100;
 static bool charging = false;
 static int talk_syllables = 0;
@@ -58,7 +60,8 @@ static bool was_face_down = false;
 static float tongue_until = 0;
 
 static float frand(float a, float b) { return a + (b - a) * (float)(rand() % 1000) / 1000.0f; }
-static uint32_t epoch_now(void) { return epoch_base + (uint32_t)(now_s - epoch_base_s); }
+// UTC seconds since 2000, or 0 when there is no working clock
+static uint32_t epoch_now(void) { return clock_ok ? epoch_base + (uint32_t)(now_s - epoch_base_s) : 0; }
 static float clampf(float v, float a, float b) { return v < a ? a : v > b ? b : v; }
 
 static void go(state_t s) { st = s; st_time = 0; st_flag = 0; }
@@ -79,8 +82,12 @@ static void pick_bubble_food(void) {
     bubble_food = (rand() % 100 < 15) ? FOOD_COOKIE : rand() % FOOD_COOKIE;
 }
 
-static void do_save(void) {
-    S.last_epoch = epoch_now();
+// Writing flash pauses the sound core, so saving waits until the dino is quiet.
+static void do_save(void) { save_pending = true; }
+
+static void save_now(void) {
+    save_pending = false;
+    if (clock_ok) S.last_epoch = epoch_now();
     save_store(&S);
 }
 
@@ -89,28 +96,47 @@ static void add_happy(float n) { S.happy = clampf(S.happy + n, 0, 100); }
 
 static void read_clock(void) {
     rtc_time_t t;
-    if (rtc_get(&t)) {
-        epoch_base = rtc_epoch(&t);
-        epoch_base_s = now_s;
-        int m = t.hour * 60 + t.minute;
-        int bed = BEDTIME_HOUR * 60 + BEDTIME_MINUTE, wake = WAKEUP_HOUR * 60 + WAKEUP_MINUTE;
-        night = bed > wake ? (m >= bed || m < wake) : (m >= bed && m < wake);
-        int day = (int)(epoch_base / 86400);
-        S.fav_food = (uint8_t)((day * 7 + S.birth_epoch) % FOOD_COOKIE);
-    }
+    if (!rtc_get(&t)) return;
+    clock_ok = true;
+    epoch_base = rtc_epoch(&t);
+    epoch_base_s = now_s;
+    uint32_t local = rtc_local_from_utc(epoch_base);
+    int m = (int)(local % 86400u / 60u);
+    int bed = BEDTIME_HOUR * 60 + BEDTIME_MINUTE, wake = WAKEUP_HOUR * 60 + WAKEUP_MINUTE;
+    night = bed > wake ? (m >= bed || m < wake) : (m >= bed && m < wake);
+    // hatched while the clock was not working: start counting the days now
+    if (S.stage != STAGE_EGG && !S.birth_epoch) S.birth_epoch = epoch_base;
+    uint32_t day = local / 86400u;
+    S.fav_food = (uint8_t)((day * 7 + S.birth_epoch) % FOOD_COOKIE);
+}
+
+void pet_clock_changed(void) {
+    bool was_night = night;
+    read_clock();
+    if (!clock_ok) return;
+    uint32_t now = epoch_now();
+    // the clock went backwards: do not let saved times lie in the future
+    if (S.birth_epoch > now) S.birth_epoch = now;
+    if (S.last_epoch > now) S.last_epoch = now;
+    rtc_timer = 10;
+    if (was_night != night) audio_set_volume(night ? VOLUME_NIGHT : VOLUME_DAY);
+    do_save();
 }
 
 // ------------------------------------------------------------ init
 void pet_init(void) {
     srand((unsigned)time_us_32());
-    read_clock();
-    if (!save_load(&S)) {
+    bool loaded = save_load(&S);
+    if (!loaded) {
         memset(&S, 0, sizeof(S));
         S.stage = STAGE_EGG;
         S.happy = 70;
         S.hunger = 20;
+    }
+    read_clock();   // after loading: it sets the favourite food from the saved birthday
+    if (!loaded) {
         S.last_epoch = epoch_now();
-    } else if (S.last_epoch && epoch_now() > S.last_epoch) {
+    } else if (clock_ok && S.last_epoch && epoch_now() > S.last_epoch) {
         // time passed while switched off: get a bit hungry, but never starving
         float mins = (float)(epoch_now() - S.last_epoch) / 60.0f;
         float inc = mins / HUNGER_MINUTES_ASLEEP * 60.0f;
@@ -230,6 +256,7 @@ void pet_update(const input_t *in, float dt) {
         charging = AXP2101_IsCharging();
     }
     if ((save_timer += dt) > 300) { save_timer = 0; do_save(); }
+    if (save_pending && !audio_busy()) save_now();
 
     if (in->any) last_interact = now_s;
     float idle_min = (now_s - last_interact) / 60.0f;
@@ -249,7 +276,7 @@ void pet_update(const input_t *in, float dt) {
         if (st_flag == 0 && st_time > 1.0f) { st_flag = 1; sfx_play(SFX_CRACK); }
         if (st_time > 2.4f) {
             S.stage = STAGE_BABY;
-            S.birth_epoch = epoch_now();
+            S.birth_epoch = epoch_now();   // 0 without a clock: set once the clock works
             face_colors(S.stage);
             stage_voice();
             fx_burst(FX_SPARK, W / 2, 230, 14, 260, 14);
@@ -405,7 +432,8 @@ void pet_update(const input_t *in, float dt) {
             S.hunger = clampf(S.hunger - (eat_food == FOOD_COOKIE ? 20 : 35), 0, 100);
             add_happy(eat_food == FOOD_COOKIE ? 14 : 8);
             add_xp(5); S.feeds++;
-            if (before < 8) { go(ST_BURP); sfx_play(SFX_BURP); forced_snacks = 0; }
+            forced_snacks = 0;
+            if (before < 8) { go(ST_BURP); sfx_play(SFX_BURP); }
             else {
                 go(ST_YUM); sfx_play(fav ? SFX_HAPPY : SFX_YUMMY);
                 if (fav) { fx_burst(FX_STAR, W / 2, 200, 8, 220, 16); add_happy(10); add_xp(3); }
@@ -512,10 +540,7 @@ void pet_update(const input_t *in, float dt) {
         base_face(t); t->eye_open = night ? 0.35f : 0.6f; t->squint = 0.4f; t->smile = 0.9f; t->blush = 0.6f;
         t->shift_x = 8 * sinf(now_s * 2);
         if (in->rock < 0.15f) go(ST_IDLE);
-        if ((night || S.happy > 0 ) && st_time > 8 && !st_flag) {
-            st_flag = 1;
-            if (night) { sfx_play(SFX_LULLABY); }
-        }
+        if (night && st_time > 8 && !st_flag) { st_flag = 1; sfx_play(SFX_LULLABY); }
         if (night && st_time > 14) go(ST_SLEEP);
         break;
     case ST_YAWN:
@@ -531,7 +556,7 @@ void pet_update(const input_t *in, float dt) {
         base_face(t); t->eye_style = EYE_SLEEP; t->smile = 0.35f; t->bounce = 3 * sinf(now_s * 0.9f);
         if (fmodf(st_time, 2.2f) < dt) fx_spawn(FX_ZZZ, W / 2 + 120, 150, 25, -40, 2.2f, 26);
         if (NIGHT_SOUNDS && fmodf(st_time, 40.0f) < dt && st_time > 1) sfx_play(SFX_SNORE);
-        if (st == ST_SLEEP && !night && st_time > 5) { /* morning: keep sleeping until somebody comes */ }
+        // in the morning it keeps sleeping until somebody comes
         break;
     case ST_SLEEPY:
         base_face(t); t->eye_open = 0.3f; t->smile = 0.2f;
@@ -558,7 +583,7 @@ void pet_update(const input_t *in, float dt) {
         if (st_time > 2.6f) go(ST_IDLE);
         break;
     case ST_LOOKAROUND:
-        t->look_x = st_time < 0.8f ? -0.9f : st_time < 1.6f ? 0.9f : st_time < 2.3f ? 0 : 0;
+        t->look_x = st_time < 0.8f ? -0.9f : st_time < 1.6f ? 0.9f : 0.0f;
         t->look_y = st_time < 1.6f ? 0 : st_time < 2.3f ? -0.9f : 0.1f;
         if (st_time > 3.0f) go(ST_IDLE);
         break;
@@ -580,8 +605,9 @@ void pet_update(const input_t *in, float dt) {
     }
 
     // growing up (checked when calm)
-    if (st == ST_IDLE && fmodf(now_s, 10.0f) < dt && S.birth_epoch) {
-        uint32_t days = (epoch_now() - S.birth_epoch) / 86400u;
+    uint32_t now_epoch = epoch_now();
+    if (st == ST_IDLE && fmodf(now_s, 10.0f) < dt && S.birth_epoch && now_epoch > S.birth_epoch) {
+        uint32_t days = (now_epoch - S.birth_epoch) / 86400u;
         if (S.stage == STAGE_BABY && S.xp >= BABY_TO_KID_XP && days >= BABY_TO_KID_DAYS) {
             level_new_stage = STAGE_KID; go(ST_LEVELUP); sfx_play(SFX_LEVEL_UP);
         } else if (S.stage == STAGE_KID && S.xp >= KID_TO_BIG_XP && days >= KID_TO_BIG_DAYS) {

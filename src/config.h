@@ -27,8 +27,13 @@
 #define MIC_SENSITIVITY_X10     25
 
 // ---------------------------------------------------------------- day rhythm
-// Local time (the clock is set from the build time on first start).
-#define BEDTIME_HOUR            19
+// Time zone. The clock chip keeps UTC; these turn it into local time.
+// Default: Germany / central Europe (UTC+1, summer time UTC+2).
+#define UTC_OFFSET_MINUTES      60    // standard (winter) time offset from UTC
+#define EU_SUMMER_TIME          1     // 1 = EU summer time rules (last Sun of March .. last Sun of October)
+
+// Local time. Set the clock over USB serial, see README ("Setting the clock").
+#define BEDTIME_HOUR           19
 #define BEDTIME_MINUTE          30
 #define WAKEUP_HOUR             7
 #define WAKEUP_MINUTE           0

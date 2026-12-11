@@ -38,6 +38,5 @@ int main(void) {
     f = base(); f.eye_style = EYE_STAR; f.smile = 1; f.mouth_open = 0.4f; face_draw(&f, 1, 1); save("dance_baby.ppm");
     f = base(); f.tongue = 1; face_draw(&f, 2, 1); save("blep.ppm");
     egg_draw(0.06f, 0.8f, 1.0f, 1); save("egg.ppm");
-    for (int i = 0; i < FOOD_COUNT; i++) { }
     return 0;
 }

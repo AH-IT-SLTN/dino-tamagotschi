@@ -43,17 +43,23 @@ void touch_init(int chip) {
     }
 }
 
+// Reads n registers; false (and no touch) if the controller did not answer.
+static bool read_regs(uint8_t addr, uint8_t reg, uint8_t *buf, int n) {
+    if (i2c_write_timeout_us(I2C_PORT, addr, &reg, 1, true, 2000) != 1) return false;
+    return i2c_read_timeout_us(I2C_PORT, addr, buf, (size_t)n, false, 2000) == n;
+}
+
 bool touch_read(int *x, int *y) {
-    uint8_t buf[6];
+    uint8_t buf[6] = {0};
     if (s_chip == 1) {
-        DEV_I2C_Read_nByte(FT3168_ADDR, 0x02, buf, 5);
+        if (!read_regs(FT3168_ADDR, 0x02, buf, 5)) return false;
         if ((buf[0] & 0x0F) == 0 || (buf[0] & 0x0F) > 2) return false;
         *x = ((buf[1] & 0x0F) << 8) | buf[2];
         *y = ((buf[3] & 0x0F) << 8) | buf[4];
         return true;
     }
     if (s_chip == 2) {
-        DEV_I2C_Read_nByte(CST820_ADDR, 0x01, buf, 6);
+        if (!read_regs(CST820_ADDR, 0x01, buf, 6)) return false;
         if ((buf[1] & 0x0F) == 0) return false;
         *x = ((buf[2] & 0x0F) << 8) | buf[3];
         *y = ((buf[4] & 0x0F) << 8) | buf[5];

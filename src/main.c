@@ -11,6 +11,7 @@
 #include "audio.h"
 #include "input.h"
 #include "pet.h"
+#include "console.h"
 
 int main(void) {
     DEV_Module_Init();   // clocks, USB serial, I2C, display DMA
@@ -43,6 +44,7 @@ int main(void) {
         if (dt > 0.2f) dt = 0.2f;
         last = frame_start;
 
+        if (console_poll()) pet_clock_changed();
         input_update(&in, dt);
         pet_update(&in, dt);
         pet_draw();

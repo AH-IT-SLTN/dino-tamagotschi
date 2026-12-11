@@ -16,7 +16,7 @@ static int t_sx, t_sy, t_px, t_py;
 static uint32_t t_start;
 static float t_path;
 static bool t_long_fired;
-static uint32_t tap_times[6];
+static uint32_t tap_times[4];   // the last few quick taps
 static int tap_n = 0;
 
 static void touch_step(input_t *in) {
@@ -50,8 +50,9 @@ static void touch_step(input_t *in) {
             in->tap = true; in->tap_x = t_sx; in->tap_y = t_sy;
             uint32_t n = now_ms();
             if (tap_n && n - tap_times[tap_n - 1] > 700) tap_n = 0;
-            if (tap_n < 6) tap_times[tap_n++] = n;
-            if (tap_n >= 4 && n - tap_times[0] < 1800) { in->tickle = true; tap_n = 0; }
+            if (tap_n == 4) { memmove(tap_times, tap_times + 1, 3 * sizeof(tap_times[0])); tap_n = 3; }
+            tap_times[tap_n++] = n;   // keep the latest 4, so a quick burst always counts
+            if (tap_n == 4 && n - tap_times[0] < 1800) { in->tickle = true; tap_n = 0; }
         }
     }
 }

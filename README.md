@@ -12,8 +12,25 @@ listens and answers when you talk to it, gets angry when shaken, and grows up ov
 2. A drive called `RP2350` appears.
 3. Copy [`firmware/dino.uf2`](firmware/dino.uf2) onto it. The board restarts with the dino.
 
-The clock is set automatically from the build time the first time it starts
-(the prebuilt file was built in Europe/Berlin time).
+Then **set the clock** once (next section). Until then the dino uses the time the firmware
+was built, which can be weeks or months off, so bedtime would be wrong.
+
+## Setting the clock
+
+The board has a battery-backed clock, so this is needed only once (and again if the clock
+battery runs flat). Summer/winter time changes are handled automatically.
+
+1. Plug the board in normally (do **not** hold BOOT).
+2. Run `python3 tools/set_clock.py` from this folder. It sends the computer's local time.
+   - Linux/macOS: no extra software needed. If it cannot open the port on Linux, add yourself
+     to the `dialout`/`uucp` group or run it once with `sudo`.
+   - Windows: `pip install pyserial`, then `python tools/set_clock.py COM5` (your COM port).
+
+You can also type the command yourself in any serial monitor:
+`T 2026-12-11 14:30:00` sets the local date and time, a plain `T` shows the clock.
+
+The time zone is set in [`src/config.h`](src/config.h) (`UTC_OFFSET_MINUTES`, `EU_SUMMER_TIME`);
+the default is Germany / central Europe.
 
 ## What the dino does
 
@@ -54,13 +71,15 @@ All sounds are synthesised on the second CPU core, so no SD card or sound files 
 
 ## Settings for parents
 
-Everything you might want to change is in [`src/config.h`](src/config.h): bedtime, volume,
+Everything you might want to change is in [`src/config.h`](src/config.h): time zone, bedtime, volume,
 microphone sensitivity, skin colour, hunger speed, growth speed, shake sensitivity and the
 motion-sensor axes.
 
 ## Building
 
 Requires the Raspberry Pi Pico SDK 2.x and `arm-none-eabi-gcc`.
+If the SDK's own `pioasm` fails to compile with a very new host GCC, point CMake at a prebuilt one
+(for example `-Dpioasm_DIR=~/.pico-sdk/tools/2.1.1/pioasm` from the VS Code Pico extension).
 
 ```sh
 export PICO_SDK_PATH=/path/to/pico-sdk

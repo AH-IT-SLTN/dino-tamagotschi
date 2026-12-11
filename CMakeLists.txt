@@ -19,6 +19,7 @@ add_executable(dino
     src/audio.c
     src/sounds.c
     src/save.c
+    src/console.c
     src/drivers/amoled.c
     src/drivers/touch.c
     src/drivers/rtc.c
