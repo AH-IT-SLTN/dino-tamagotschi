@@ -1,0 +1,71 @@
+// Dino Tamagotchi - settings for parents.
+// Change these values, rebuild, and copy the new .uf2 onto the board.
+#ifndef DINO_CONFIG_H
+#define DINO_CONFIG_H
+
+// ---------------------------------------------------------------- display
+// Board revision: 0 = detect automatically (recommended),
+// 1 = V1 (SH8601 display + FT3168 touch), 2 = V2 (CO5300 display + CST820 touch).
+#define BOARD_REVISION          0
+
+#define BRIGHTNESS_DAY          85   // percent
+#define BRIGHTNESS_IDLE         35   // nobody played for a while
+#define BRIGHTNESS_NIGHT        6    // sleeping dino at night
+
+// Skin colours (RGB). The default blue matches the printed body.
+#define SKIN_R 0x37
+#define SKIN_G 0x8A
+#define SKIN_B 0xDD
+
+// ---------------------------------------------------------------- sound
+#define VOLUME_DAY              72   // 0..100, codec volume
+#define VOLUME_NIGHT            45   // quieter in the evening and at night
+#define NIGHT_SOUNDS            0    // 0 = no unprompted sounds while sleeping
+
+// Microphone: how much louder than the background a sound has to be (x10).
+// Lower = more sensitive. 25 means 2.5 times the background level.
+#define MIC_SENSITIVITY_X10     25
+
+// ---------------------------------------------------------------- day rhythm
+// Local time (the clock is set from the build time on first start).
+#define BEDTIME_HOUR            19
+#define BEDTIME_MINUTE          30
+#define WAKEUP_HOUR             7
+#define WAKEUP_MINUTE           0
+
+// Minutes without any interaction before the dino gets bored / naps.
+#define BORED_AFTER_MIN         3
+#define NAP_AFTER_MIN           10
+
+// ---------------------------------------------------------------- care
+// Minutes for the tummy to go from full to "a bit hungry" while awake.
+#define HUNGER_MINUTES_AWAKE    150
+// While asleep the dino gets hungry much more slowly.
+#define HUNGER_MINUTES_ASLEEP   900
+// Hunger never rises above this while the dino was switched off,
+// so it is never starving when your child switches it on again.
+#define HUNGER_CAP_WHEN_OFF     65
+
+// Growing up: care points and days needed for each stage.
+#define BABY_TO_KID_XP          400
+#define BABY_TO_KID_DAYS        2
+#define KID_TO_BIG_XP           1500
+#define KID_TO_BIG_DAYS         7
+#define HATCH_POINTS            100   // taps / pets / talking needed to hatch
+
+// ---------------------------------------------------------------- motion sensor
+// Map the IMU axes onto the screen: +X = right, +Y = down, +Z = out of the screen.
+// If the eyes roll the wrong way when you tilt the dino, swap or negate here.
+#define IMU_AXIS_X              0     // which raw axis (0,1,2) is screen-right
+#define IMU_AXIS_Y              1     // which raw axis is screen-down
+#define IMU_AXIS_Z              2     // which raw axis points out of the screen
+#define IMU_SIGN_X              (-1)
+#define IMU_SIGN_Y              (-1)
+#define IMU_SIGN_Z              1
+
+#define SHAKE_SENSITIVITY_X10   10    // higher = needs harder shaking to make it angry
+
+// ---------------------------------------------------------------- debug
+#define DEBUG_SERIAL            1     // print sensor values over USB serial (115200)
+
+#endif

@@ -1,0 +1,45 @@
+// Keeps the dino's progress in the last flash sector so it survives power-off.
+#include "save.h"
+#include <string.h>
+#include "pico/stdlib.h"
+#include "pico/flash.h"
+#include "hardware/flash.h"
+
+#define SAVE_MAGIC 0x44494E4Fu   // "DINO"
+#define SAVE_VERSION 1
+#define SAVE_OFFSET (PICO_FLASH_SIZE_BYTES - FLASH_SECTOR_SIZE)
+
+static uint32_t checksum(const save_t *s) {
+    const uint8_t *p = (const uint8_t *)s;
+    uint32_t h = 2166136261u;
+    for (size_t i = 0; i < offsetof(save_t, crc); i++) { h ^= p[i]; h *= 16777619u; }
+    return h;
+}
+
+bool save_load(save_t *s) {
+    const save_t *f = (const save_t *)(XIP_BASE + SAVE_OFFSET);
+    if (f->magic != SAVE_MAGIC || f->version != SAVE_VERSION || f->crc != checksum(f)) return false;
+    memcpy(s, f, sizeof(*s));
+    return true;
+}
+
+static save_t s_buf;
+static uint8_t s_page[FLASH_PAGE_SIZE * 2];
+
+static void do_write(void *arg) {
+    (void)arg;
+    flash_range_erase(SAVE_OFFSET, FLASH_SECTOR_SIZE);
+    flash_range_program(SAVE_OFFSET, s_page, sizeof(s_page));
+}
+
+bool save_store(const save_t *s) {
+    memcpy(&s_buf, s, sizeof(s_buf));
+    s_buf.magic = SAVE_MAGIC;
+    s_buf.version = SAVE_VERSION;
+    s_buf.crc = checksum(&s_buf);
+    const save_t *f = (const save_t *)(XIP_BASE + SAVE_OFFSET);
+    if (memcmp(f, &s_buf, sizeof(s_buf)) == 0) return true;   // nothing changed
+    memset(s_page, 0xFF, sizeof(s_page));
+    memcpy(s_page, &s_buf, sizeof(s_buf));
+    return flash_safe_execute(do_write, NULL, 500) == PICO_OK;
+}

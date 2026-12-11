@@ -1,0 +1,103 @@
+# Dino Tamagotschi
+
+A little pet dinosaur for a 4-year-old, running on the **Waveshare RP2350-Touch-AMOLED-1.8**.
+The screen is the dino's face. It hatches from an egg, gets hungry, wants to be petted,
+listens and answers when you talk to it, gets angry when shaken, and grows up over the days.
+
+![Faces](docs/faces.png)
+
+## Flashing (no tools needed)
+
+1. Hold the **BOOT** button on the board and plug it into a computer via USB-C.
+2. A drive called `RP2350` appears.
+3. Copy [`firmware/dino.uf2`](firmware/dino.uf2) onto it. The board restarts with the dino.
+
+The clock is set automatically from the build time the first time it starts
+(the prebuilt file was built in Europe/Berlin time).
+
+## What the dino does
+
+| Your child... | The dino... |
+| --- | --- |
+| taps the egg, strokes it, talks to it, rocks it | wobbles, cracks and finally **hatches** |
+| talks to it | perks up, looks around, then looks at you and **answers with as many syllables** as it heard (copycat game) |
+| makes a loud bang | jumps with surprise |
+| claps 3 times or more | **dances** with star eyes and a little tune |
+| strokes across the screen | closes its eyes happily, blushes, purrs, hearts float up |
+| holds a finger still on it | heart eyes, a long hug |
+| taps quickly 4 times | giggles (tickling) |
+| taps its nose | goes cross-eyed ("boop"), sometimes sneezes |
+| pokes an eye | "ouch!" and squints |
+| taps its mouth | offers a snack |
+| taps the food in the thought bubble | food flies into its mouth, chomp chomp, yummy |
+| keeps feeding when it is full | says no thanks, and then burps |
+| shakes it | spiral eyes, dizzy, then **angry** (red face, eyebrows, steam). Petting calms it down |
+| tilts it | the eyes roll toward the floor; they also follow a finger |
+| lays it face-down, then picks it up | "where are you?" ... **peekaboo!** |
+| turns it upside down | "wheee" and giggles |
+| rocks it gently | cuddles; at bedtime it plays a lullaby and falls asleep |
+| leaves it alone | looks around, hums, calls for attention, eventually naps and dims the screen |
+
+Needs and rhythm:
+- **Hunger** rises slowly (full to a bit hungry in about 2.5 hours while awake). When hungry,
+  a thought bubble with food appears and it occasionally rumbles. It never gets sick and never
+  dies; at worst it looks sad and sheds a tear.
+- **Favourite food** changes every day. Feeding it the favourite gives stars and extra joy.
+- **Bedtime** 19:30–07:00 by default: it yawns and sleeps with a dimmed screen, no unprompted
+  sounds. Touching it at night only makes it open one eye.
+- **Growing up**: egg → baby (big eyes, high voice) → kid (little fangs) → big dino
+  (brows, more teeth, deeper voice). Needs care points *and* days (2 and 7 by default).
+- Progress is saved in flash every 5 minutes and after feeding, so switching off is fine.
+- A lightning bolt shows while charging, a small battery icon when it is below 15%.
+
+All sounds are synthesised on the second CPU core, so no SD card or sound files are needed.
+
+## Settings for parents
+
+Everything you might want to change is in [`src/config.h`](src/config.h): bedtime, volume,
+microphone sensitivity, skin colour, hunger speed, growth speed, shake sensitivity and the
+motion-sensor axes.
+
+## Building
+
+Requires the Raspberry Pi Pico SDK 2.x and `arm-none-eabi-gcc`.
+
+```sh
+export PICO_SDK_PATH=/path/to/pico-sdk
+mkdir build && cd build
+cmake .. && make -j
+# copy build/dino.uf2 to the RP2350 drive
+```
+
+Face preview on a PC (renders all expressions to images):
+
+```sh
+gcc -O2 -Isrc tools/preview.c src/gfx.c src/face.c src/fx.c -lm -o preview && ./preview
+```
+
+## Hardware notes
+
+- Both board revisions are supported and detected automatically from the touch controller:
+  V1 (SH8601 display + FT3168 touch) and V2 (CO5300 display + CST820 touch).
+- Uses the onboard ES8311 codec (speaker + microphone), QMI8658 motion sensor,
+  PCF85063 clock and AXP2101 power chip. Battery: any 1S LiPo on the MX1.25 connector.
+- **About "looking toward a sound":** the board has a single microphone, so it cannot tell
+  where a sound comes from. The dino looks around searching and then looks at the child.
+
+### Things to check on first start
+
+These could not be tested without the real board and may need a small change in `src/config.h`:
+
+1. **Motion axes:** if the eyes roll the wrong way when tilting, or face-down / upside-down are
+   mixed up, adjust `IMU_AXIS_*` / `IMU_SIGN_*`. With `DEBUG_SERIAL 1` the values are printed
+   over USB serial (any serial monitor, 115200 baud).
+2. **Microphone sensitivity:** if it reacts to everything, raise `MIC_SENSITIVITY_X10`; if it
+   ignores talking, lower it.
+3. **Shake strength:** `SHAKE_SENSITIVITY_X10`.
+
+## Credits and license
+
+The low-level display, QSPI, codec, IMU and power-chip drivers in `src/drivers/waveshare` come
+from Waveshare's [RP2350-Touch-AMOLED-1.8 examples](https://github.com/waveshareteam/RP2350-Touch-AMOLED-1.8)
+(Apache License 2.0, see `src/drivers/waveshare/LICENSE-Waveshare-Apache-2.0`), with small
+adaptations marked in the code. Everything else in this repository is new.
