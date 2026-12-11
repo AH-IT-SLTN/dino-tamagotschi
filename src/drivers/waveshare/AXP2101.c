@@ -274,3 +274,15 @@ void AXP2101_ReadAll(axp2101_t* axp2101)
     axp2101->batPercent = AXP2101_GetBatteryPercent();
     axp2101->chargerStatus = AXP2101_GetChargerStatus();
 }
+
+// dino adaptation: the short-press IRQ is enabled in AXP2101_Init; poll and clear its flag.
+bool AXP2101_PowerKeyShortPressed(void)
+{
+    static int present = -1;
+    if (present < 0) present = AXP2101_ReadID() == XPOWERS_AXP2101_CHIP_ID;
+    if (!present) return false;
+    const uint8_t bit = (uint8_t)(XPOWERS_AXP2101_PKEY_SHORT_IRQ >> 8);   // lives in INTSTS2
+    if (!(AXP2101_Read(XPOWERS_AXP2101_INTSTS2) & bit)) return false;
+    AXP2101_Write(XPOWERS_AXP2101_INTSTS2, bit);   // write 1 to clear
+    return true;
+}

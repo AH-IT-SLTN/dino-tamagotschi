@@ -58,6 +58,13 @@ static int level_new_stage = 0;
 static float growl_next = 0;
 static bool was_face_down = false;
 static float tongue_until = 0;
+static float vol_icon_until = -10;   // show the volume symbol until then
+static float mic_show = 0;           // smoothed microphone level for the symbol
+static float mic_heard_until = -10;
+static bool mic_muted = false;
+static int pwr_presses = 0;          // quick PWR presses in a row (for the reset)
+static float pwr_last = -10;
+static uint8_t vol_before_presses = VOLUME_STEP_DEFAULT;
 
 static float frand(float a, float b) { return a + (b - a) * (float)(rand() % 1000) / 1000.0f; }
 // UTC seconds since 2000, or 0 when there is no working clock
@@ -77,6 +84,19 @@ static bool bubble_visible(void) {
         st == ST_LEVELUP || st == ST_DIZZY || st == ST_ANGRY) return false;
     return S.hunger >= 35 || now_s < bubble_until;
 }
+
+static int volume_percent(void) {
+    int v = night ? VOLUME_NIGHT : VOLUME_DAY;
+    switch (S.volume_step) {
+    case 0: return 0;
+    case 1: v -= VOLUME_QUIET_CUT; break;
+    case 3: v += VOLUME_LOUD_BOOST; break;
+    default: break;
+    }
+    return v < 1 ? 1 : v > 100 ? 100 : v;
+}
+
+static void apply_volume(void) { audio_set_volume(volume_percent()); }
 
 static void pick_bubble_food(void) {
     bubble_food = (rand() % 100 < 15) ? FOOD_COOKIE : rand() % FOOD_COOKIE;
@@ -119,20 +139,45 @@ void pet_clock_changed(void) {
     if (S.birth_epoch > now) S.birth_epoch = now;
     if (S.last_epoch > now) S.last_epoch = now;
     rtc_timer = 10;
-    if (was_night != night) audio_set_volume(night ? VOLUME_NIGHT : VOLUME_DAY);
+    if (was_night != night) apply_volume();
     do_save();
 }
 
 // ------------------------------------------------------------ init
+static void new_save(uint8_t volume_step) {
+    memset(&S, 0, sizeof(S));
+    S.stage = STAGE_EGG;
+    S.happy = 70;
+    S.hunger = 20;
+    S.volume_step = volume_step;
+}
+
+// Start over: a fresh egg. The clock and the volume setting stay.
+static void reset_to_egg(void) {
+    new_save(S.volume_step);
+    S.last_epoch = epoch_now();
+    read_clock();
+    face_colors(S.stage);
+    stage_voice();
+    fx_clear();
+    memset(&F, 0, sizeof(F));
+    F.eye_open = 1; F.eye_scale = 1; F.pupil = 1;
+    T = F;
+    anger = 0; forced_snacks = 0; bubble_until = 0; calls_made = 0;
+    egg_kick = 1;
+    last_interact = now_s;
+    pick_bubble_food();
+    go(ST_EGG);
+    sfx_play(SFX_COO);
+    do_save();
+    printf("dino: reset to a new egg\n");
+}
+
 void pet_init(void) {
     srand((unsigned)time_us_32());
     bool loaded = save_load(&S);
-    if (!loaded) {
-        memset(&S, 0, sizeof(S));
-        S.stage = STAGE_EGG;
-        S.happy = 70;
-        S.hunger = 20;
-    }
+    if (!loaded) new_save(VOLUME_STEP_DEFAULT);
+    if (S.volume_step > 3) S.volume_step = VOLUME_STEP_DEFAULT;   // older save without it
     read_clock();   // after loading: it sets the favourite food from the saved birthday
     if (!loaded) {
         S.last_epoch = epoch_now();
@@ -145,6 +190,7 @@ void pet_init(void) {
     }
     face_colors(S.stage);
     stage_voice();
+    apply_volume();
     memset(&F, 0, sizeof(F));
     F.eye_open = 1; F.eye_scale = 1; F.pupil = 1;
     T = F;
@@ -248,7 +294,7 @@ void pet_update(const input_t *in, float dt) {
         rtc_timer = 10;
         bool was_night = night;
         read_clock();
-        if (was_night != night) audio_set_volume(night ? VOLUME_NIGHT : VOLUME_DAY);
+        if (was_night != night) apply_volume();
     }
     if ((batt_timer -= dt) <= 0) {
         batt_timer = 30;
@@ -257,6 +303,32 @@ void pet_update(const input_t *in, float dt) {
     }
     if ((save_timer += dt) > 300) { save_timer = 0; do_save(); }
     if (save_pending && !audio_busy()) save_now();
+
+    // volume buttons: PWR = next step (wraps to off), BOOT = one step quieter
+    if (in->volume_key > 0 && RESET_PRESSES > 0) {   // count quick PWR presses for the reset
+        if (now_s - pwr_last > 1.0f) { pwr_presses = 0; vol_before_presses = S.volume_step; }
+        pwr_presses++;
+        pwr_last = now_s;
+    }
+    if (RESET_PRESSES > 0 && pwr_presses >= RESET_PRESSES) {
+        pwr_presses = 0;
+        S.volume_step = vol_before_presses;   // the presses also changed the volume: undo that
+        apply_volume();
+        vol_icon_until = 0;
+        reset_to_egg();
+    } else if (in->volume_key) {
+        if (in->volume_key > 0) S.volume_step = (uint8_t)((S.volume_step + 1) % 4);
+        else if (S.volume_step > 0) S.volume_step--;
+        apply_volume();
+        vol_icon_until = now_s + 1.8f;
+        if (S.volume_step) sfx_play(SFX_BOOP);   // let you hear the new level
+        do_save();
+    }
+
+    // microphone symbol
+    mic_show = fmaxf(mic_show * expf(-dt * 4.0f), in->loudness);
+    if (in->heard || in->loudness > 0.66f) mic_heard_until = now_s + 0.6f;
+    mic_muted = in->mic_muted;
 
     if (in->any) last_interact = now_s;
     float idle_min = (now_s - last_interact) / 60.0f;
@@ -624,10 +696,27 @@ void pet_update(const input_t *in, float dt) {
 }
 
 // ------------------------------------------------------------ drawing
+static void draw_overlays(void) {
+#if SHOW_MIC_ICON
+    bool heard = now_s < mic_heard_until;
+    if (mic_muted && SHOW_MIC_ICON >= 2) icon_mic(14, 46, 0, 0, 1);
+    else if (!mic_muted && (mic_show > 0.25f || heard)) icon_mic(14, 46, mic_show, heard, 0);
+#endif
+    if (now_s < vol_icon_until) icon_volume(W / 2, 14, S.volume_step);
+    // from the 2nd quick PWR press on: dots show how close the reset is
+    if (RESET_PRESSES > 0 && pwr_presses >= 2 && now_s - pwr_last < 1.0f) {
+        for (int i = 0; i < RESET_PRESSES; i++) {
+            int x = W / 2 - (RESET_PRESSES - 1) * 11 + i * 22;
+            circle(x, 86, 7, i < pwr_presses ? rgb(255, 210, 80) : rgb(70, 75, 95));
+        }
+    }
+}
+
 void pet_draw(void) {
     if (st == ST_EGG || st == ST_HATCHING) {
         egg_draw(egg_wobble, S.hatch / HATCH_POINTS, now_s, S.hatch / HATCH_POINTS > 0.75f || st == ST_HATCHING);
         fx_draw();
+        draw_overlays();
         return;
     }
     face_draw(&F, S.stage, now_s);
@@ -641,6 +730,7 @@ void pet_draw(void) {
     fx_draw();
     if (charging) icon_bolt(12, 10);
     else if (batt_pct < 15) icon_battery(12, 12, batt_pct);
+    draw_overlays();
 }
 
 int pet_brightness(void) {

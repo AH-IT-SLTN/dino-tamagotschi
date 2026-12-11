@@ -22,9 +22,26 @@
 #define VOLUME_NIGHT            45   // quieter in the evening and at night
 #define NIGHT_SOUNDS            0    // 0 = no unprompted sounds while sleeping
 
+// Volume buttons: PWR short press = next step (off, quiet, normal, loud, off, ...),
+// BOOT = one step quieter. "normal" uses VOLUME_DAY / VOLUME_NIGHT above.
+// The codec scale is logarithmic: 1 point is about 1.3 dB.
+#define VOLUME_STEP_DEFAULT     2     // 0 off, 1 quiet, 2 normal, 3 loud
+#define VOLUME_QUIET_CUT        10    // "quiet" = normal minus this (about -13 dB)
+#define VOLUME_LOUD_BOOST       4     // "loud"  = normal plus this (about +5 dB; more may distort)
+// Start over from the egg: press PWR this many times quickly (at most 1 s apart).
+// 0 = switched off. Clock and volume are kept.
+#define RESET_PRESSES           5
+
 // Microphone: how much louder than the background a sound has to be (x10).
-// Lower = more sensitive. 25 means 2.5 times the background level.
-#define MIC_SENSITIVITY_X10     25
+// Lower = more sensitive. 32 means 3.2 times the background level.
+#define MIC_SENSITIVITY_X10     32
+// Clapping: how loud a clap has to be compared with that threshold (x10).
+// Lower = claps are recognised more easily (but more other noises count as claps).
+#define CLAP_SENSITIVITY_X10    13
+// Microphone symbol (top left): 0 = never, 1 = while the dino hears something
+// (green = loud enough to react, grey = quieter), 2 = also crossed out while the dino
+// is not listening because it is making a sound itself (handy for testing).
+#define SHOW_MIC_ICON           1
 
 // ---------------------------------------------------------------- day rhythm
 // Time zone. The clock chip keeps UTC; these turn it into local time.

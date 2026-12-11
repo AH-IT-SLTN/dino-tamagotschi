@@ -30,8 +30,7 @@ int main(void) {
     rtc_init();
     input_init();
     audio_init();
-    pet_init();
-    audio_set_volume(VOLUME_DAY);
+    pet_init();   // also sets the volume
 
     input_t in = {0};
     absolute_time_t last = get_absolute_time();

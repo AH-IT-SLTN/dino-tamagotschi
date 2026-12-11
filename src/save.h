@@ -17,6 +17,8 @@ typedef struct {
     uint32_t last_epoch;
     uint32_t feeds;
     uint32_t pets;
+    uint8_t volume_step;  // 0 off, 1 quiet, 2 normal, 3 loud (0xFF = not set yet)
+    uint8_t reserved[3];
     uint32_t crc;
 } save_t;
 

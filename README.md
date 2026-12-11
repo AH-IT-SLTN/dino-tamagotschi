@@ -55,6 +55,20 @@ the default is Germany / central Europe.
 | rocks it gently | cuddles; at bedtime it plays a lullaby and falls asleep |
 | leaves it alone | looks around, hums, calls for attention, eventually naps and dims the screen |
 
+Buttons (for parents):
+- **PWR**, short press: next volume step (off → quiet → normal → loud → off …).
+  A speaker symbol shows the step and the dino says "boop" at the new volume.
+  Holding PWR for several seconds still switches the board off.
+- **BOOT**: one volume step quieter.
+- The volume step is saved and kept after switching off.
+- **Start over:** press PWR **5 times quickly** (at most 1 s apart). From the 2nd press, dots
+  under the speaker symbol show the count; at 5 the dino becomes a fresh egg. The volume is set
+  back to what it was before the presses, and the clock stays. Change or switch it off with
+  `RESET_PRESSES` in `src/config.h`.
+
+A small **microphone symbol** (top left) lights up while the dino hears something:
+green when it is loud enough to react, grey when quieter.
+
 Needs and rhythm:
 - **Hunger** rises slowly (full to a bit hungry in about 2.5 hours while awake). When hungry,
   a thought bubble with food appears and it occasionally rumbles. It never gets sick and never
@@ -111,8 +125,14 @@ These could not be tested without the real board and may need a small change in 
    mixed up, adjust `IMU_AXIS_*` / `IMU_SIGN_*`. With `DEBUG_SERIAL 1` the values are printed
    over USB serial (any serial monitor, 115200 baud).
 2. **Microphone sensitivity:** if it reacts to everything, raise `MIC_SENSITIVITY_X10`; if it
-   ignores talking, lower it.
-3. **Shake strength:** `SHAKE_SENSITIVITY_X10`.
+   ignores talking, lower it. The microphone symbol shows what it hears, and with `DEBUG_SERIAL 1`
+   it prints `mic floor=… threshold=… peak=…` once a second: talking should push `peak` well
+   above `threshold`. Set `SHOW_MIC_ICON 2` to also see when it is not listening (while it
+   makes a sound itself).
+3. **Clapping:** each recognised clap is printed over serial (`mic: clap 1 …`, then
+   `mic: 3 clap(s) -> dance`). If claps are missed, lower `CLAP_SENSITIVITY_X10`; if other
+   noises count as claps, raise it.
+4. **Shake strength:** `SHAKE_SENSITIVITY_X10`.
 
 ## Credits and license
 

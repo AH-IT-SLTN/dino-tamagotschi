@@ -38,5 +38,7 @@ int main(void) {
     f = base(); f.eye_style = EYE_STAR; f.smile = 1; f.mouth_open = 0.4f; face_draw(&f, 1, 1); save("dance_baby.ppm");
     f = base(); f.tongue = 1; face_draw(&f, 2, 1); save("blep.ppm");
     egg_draw(0.06f, 0.8f, 1.0f, 1); save("egg.ppm");
+    f = base(); face_draw(&f, 2, 1); icon_mic(14, 46, 0.9f, 1, 0); icon_volume(W / 2, 14, 2); save("icons.ppm");
+    f = base(); face_draw(&f, 2, 1); icon_mic(14, 46, 0.4f, 0, 0); icon_volume(W / 2, 14, 0); save("icons_off.ppm");
     return 0;
 }

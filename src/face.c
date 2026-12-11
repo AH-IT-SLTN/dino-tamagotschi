@@ -312,3 +312,37 @@ void icon_bolt(int x, int y) {
     triangle(x + 10, y, x, y + 16, x + 10, y + 14, c);
     triangle(x + 8, y + 12, x + 18, y + 10, x + 6, y + 28, c);
 }
+
+// speaker with 0..3 sound waves (crossed out when off), on a dark rounded plate
+void icon_volume(int cx, int y, int step) {
+    color_t bg = rgb(20, 24, 40), w = rgb(255, 255, 255);
+    rect(cx - 62, y + 8, 124, 48, bg);
+    circle(cx - 62, y + 32, 24, bg);
+    circle(cx + 62, y + 32, 24, bg);
+    int x = cx - 60;
+    rect(x, y + 22, 14, 20, w);
+    triangle(x + 12, y + 32, x + 32, y + 12, x + 32, y + 52, w);
+    rect(x + 12, y + 22, 8, 20, w);
+    if (step <= 0) {
+        line(x + 40, y + 20, x + 62, y + 44, 6, rgb(255, 80, 80));
+        line(x + 40, y + 44, x + 62, y + 20, 6, rgb(255, 80, 80));
+    }
+    for (int i = 0; i < 3; i++) {   // three bars, lit up to the step
+        color_t c = i < step ? w : rgb(70, 75, 95);
+        int bh = 12 + i * 10;
+        rect(x + 74 + i * 18, y + 46 - bh, 12, bh, c);
+    }
+}
+
+// microphone; sound waves beside it grow with the level
+void icon_mic(int x, int y, float level, int heard, int muted) {
+    color_t c = muted ? rgb(90, 90, 100) : heard ? rgb(90, 230, 120) : rgb(170, 175, 190);
+    ellipse(x + 10, y + 10, 7, 10, c);                  // capsule
+    arc(x + 10, y + 12, 11, 10, 0.0f, 3.14159f, 3, c);   // holder
+    line(x + 10, y + 22, x + 10, y + 28, 3, c);
+    line(x + 4, y + 28, x + 16, y + 28, 3, c);
+    if (muted) { line(x - 2, y + 28, x + 22, y - 2, 3, rgb(255, 90, 90)); return; }
+    int n = level > 0.8f ? 3 : level > 0.5f ? 2 : level > 0.2f ? 1 : 0;
+    for (int i = 0; i < n; i++)
+        arc(x + 10, y + 12, 18 + i * 7, 16 + i * 7, -0.6f, 0.6f, 3, c);
+}

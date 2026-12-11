@@ -2,6 +2,7 @@
 #include "config.h"
 #include "audio.h"
 #include "drivers/touch.h"
+#include "buttons.h"
 #include "QMI8658.h"
 #include "pico/stdlib.h"
 #include <math.h>
@@ -17,6 +18,7 @@ static uint32_t t_start;
 static float t_path;
 static bool t_long_fired;
 static uint32_t tap_times[4];   // the last few quick taps
+static uint32_t last_touch_ms = 0, last_bump_ms = 0;   // touching or knocking makes noise in the mic
 static int tap_n = 0;
 
 static void touch_step(input_t *in) {
@@ -43,7 +45,9 @@ static void touch_step(input_t *in) {
             t_long_fired = true;
         }
         in->any = true;
+        last_touch_ms = now_ms();
     } else if (t_down) {
+        last_touch_ms = now_ms();
         t_down = false;
         uint32_t dur = now_ms() - t_start;
         if (t_path < 30 && dur < 450) {
@@ -99,6 +103,7 @@ static void imu_step(input_t *in, float dt) {
     in->face_down = g_lp[2] < -0.75f;
     in->upside_down = g_lp[1] > 0.65f;
     if (dyn > 0.25f || gyro > 25) in->any = true;
+    if (dyn > 0.6f) last_bump_ms = now_ms();
 
 #if DEBUG_SERIAL
     static int cnt = 0;
@@ -109,14 +114,23 @@ static void imu_step(input_t *in, float dt) {
 }
 
 // ------------------------------------------------------------ microphone
+// Speech: a "burst" is a stretch of 10 ms blocks above the threshold; each burst is a syllable.
+// Claps are found separately: a very steep rise (x3 within one block) that dies away again
+// within 150 ms. That also works when claps follow so fast that their echoes overlap.
 static float floor_lvl = 60;
 static int above_run = 0, quiet_run = 0, burst_len = 0;
-static bool in_burst = false;
-static float burst_peak = 0;
+static bool in_burst = false, burst_has_clap = false;
 static int syllables = 0, claps = 0;
 static uint32_t last_burst_end = 0, last_clap = 0;
 static bool utter_open = false;
 static int busy_hold = 0;
+static float prev1 = 1e9f, prev2 = 1e9f;   // the two blocks before this one
+static int clap_cand = -1;                  // blocks since a possible clap started, -1 = none
+static float clap_cand_peak = 0;
+static uint32_t last_onset = 0;
+
+#define CLAP_DECAY_BLOCKS 10   // a clap has to fade within 100 ms
+#define CLAP_SEQ_END_MS 1100   // a clap sequence ends after this much time without a clap
 
 static void mic_step(input_t *in) {
     uint16_t blk[64];
@@ -129,6 +143,7 @@ static void mic_step(input_t *in) {
         if (busy || busy_hold > 0) {      // do not listen to ourselves
             if (busy_hold > 0) busy_hold--;
             in_burst = false; above_run = quiet_run = 0;
+            clap_cand = -1; prev1 = prev2 = 1e9f;   // no clap can start from our own sound
             continue;
         }
         float thr = floor_lvl * MIC_SENSITIVITY_X10 / 10.0f + 40.0f;
@@ -137,47 +152,99 @@ static void mic_step(input_t *in) {
         if (floor_lvl < 15) floor_lvl = 15;
         float rel = lv / thr;
         if (rel > loud) loud = rel;
+        uint32_t t_ms = now_ms();
 
+        // ---- claps
+        float base = prev1 < prev2 ? prev1 : prev2;
+        bool quiet_hands = t_ms - last_touch_ms > 300 && t_ms - last_bump_ms > 300;
+        if (clap_cand < 0 && quiet_hands && lv > thr * CLAP_SENSITIVITY_X10 / 10.0f &&
+            lv > 3.0f * base && t_ms - last_onset > 100) {
+            clap_cand = 0; clap_cand_peak = lv; last_onset = t_ms;
+        } else if (clap_cand >= 0) {
+            clap_cand++;
+            bool rising_late = lv > clap_cand_peak && clap_cand > 2;   // a clap is loudest at once
+            if (lv > clap_cand_peak) clap_cand_peak = lv;
+            if (rising_late) {
+#if DEBUG_SERIAL
+                printf("mic: not a clap (gets louder)\n");
+#endif
+                clap_cand = -1;
+                if (in_burst && !utter_open && !claps) in->heard = true;
+            } else if (lv < clap_cand_peak * 0.3f) {        // died away quickly: a clap
+                claps++; last_clap = t_ms; clap_cand = -1;
+                if (in_burst) burst_has_clap = true;
+                if (claps == 1 && !utter_open) in->heard = true;
+#if DEBUG_SERIAL
+                printf("mic: clap %d (peak %.0f, threshold %.0f)\n", claps, clap_cand_peak, thr);
+#endif
+            } else if (clap_cand > CLAP_DECAY_BLOCKS) {   // still loud: speech or music
+#if DEBUG_SERIAL
+                printf("mic: not a clap (too long)\n");
+#endif
+                clap_cand = -1;
+                if (in_burst && !utter_open && !claps) in->heard = true;   // it was someone talking
+            }
+        }
+        prev2 = prev1; prev1 = lv;
+
+        // ---- speech
         if (!in_burst) {
             if (lv > thr) {
                 if (++above_run >= 3) {
-                    in_burst = true; burst_len = above_run; burst_peak = lv; quiet_run = 0;
-                    if (!utter_open && now_ms() - last_clap > 900) in->heard = true;
+                    in_burst = true; burst_len = above_run; quiet_run = 0;
+                    burst_has_clap = claps > 0 && t_ms - last_clap < 200;
+                    if (!utter_open && !claps && clap_cand < 0) in->heard = true;
                 }
             } else above_run = 0;
         } else {
             burst_len++;
-            if (lv > burst_peak) burst_peak = lv;
             if (lv < thr * 0.7f) {
                 if (++quiet_run >= 8) {
                     in_burst = false; above_run = 0;
-                    int len = burst_len - quiet_run;
-                    if (len <= 14 && burst_peak > thr * 3.0f) {
-                        claps++; last_clap = now_ms();
-                    } else {
-                        syllables++; utter_open = true;
-                    }
-                    last_burst_end = now_ms();
+                    if (!burst_has_clap) { syllables++; utter_open = true; }
+                    last_burst_end = t_ms;
                 }
             } else quiet_run = 0;
         }
     }
     in->loudness = loud > 1.5f ? 1.0f : loud / 1.5f;
+    in->mic_muted = busy || busy_hold > 0;
+#if DEBUG_SERIAL
+    // microphone check: background level, threshold and loudest block, once a second
+    static float dbg_peak = 0;
+    static uint32_t dbg_next = 0;
+    for (int i = 0; i < n; i++) if (blk[i] > dbg_peak) dbg_peak = blk[i];
+    if (now_ms() >= dbg_next) {
+        dbg_next = now_ms() + 1000;
+        printf("mic floor=%.0f threshold=%.0f clap>%.0f peak=%.0f%s\n", floor_lvl,
+               floor_lvl * MIC_SENSITIVITY_X10 / 10.0f + 40.0f,
+               (floor_lvl * MIC_SENSITIVITY_X10 / 10.0f + 40.0f) * CLAP_SENSITIVITY_X10 / 10.0f,
+               dbg_peak, in->mic_muted ? " (muted)" : "");
+        dbg_peak = 0;
+    }
+#endif
     uint32_t t = now_ms();
-    if (utter_open && !in_burst && t - last_burst_end > 700) {
+    bool clapping = claps > 0 || clap_cand >= 0;
+    // talking: answer after a pause, but not in the middle of a clap sequence
+    if (utter_open && !clapping && !in_burst && t - last_burst_end > 700) {
         in->utterance = syllables;
         syllables = 0; utter_open = false; in->any = true;
     }
-    if (claps && !in_burst && t - last_clap > 900) {
-        if (claps == 1 && !utter_open) in->loud_bang = true;
+    if (claps && clap_cand < 0 && t - last_clap > CLAP_SEQ_END_MS) {
+        if (claps == 1) in->loud_bang = true;
         else in->claps = claps;
+#if DEBUG_SERIAL
+        printf("mic: %d clap(s) -> %s\n", claps, claps >= 3 ? "dance" : claps == 2 ? "giggle" : "surprise");
+#endif
         claps = 0; in->any = true;
+        syllables = 0; utter_open = false;   // echoes of the claps are not talking
     }
     if (in->heard) in->any = true;
 }
 
 void input_init(void) {
     imu_ok = QMI8658_init() != 0;
+    buttons_init();
 }
 
 void input_update(input_t *in, float dt) {
@@ -187,4 +254,5 @@ void input_update(input_t *in, float dt) {
     touch_step(in);
     imu_step(in, dt);
     mic_step(in);
+    in->volume_key = buttons_poll();
 }

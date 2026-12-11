@@ -262,6 +262,8 @@ typedef struct {
 } axp2101_t;
 
 void AXP2101_Init();
+// dino adaptation: true once per short press of the PWR button
+bool AXP2101_PowerKeyShortPressed(void);
 bool AXP2101_IsCharging(void);
 bool AXP2101_IsDischarge(void);
 bool AXP2101_IsStandby(void);

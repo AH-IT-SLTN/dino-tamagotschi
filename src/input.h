@@ -24,6 +24,9 @@ typedef struct {
     int utterance;         // >0: someone finished talking, number of syllables
     int claps;             // >0: a clap sequence ended, number of claps
     bool loud_bang;        // single very loud short sound
+    bool mic_muted;        // not listening right now (the dino itself is making a sound)
+    // buttons
+    int volume_key;        // +1 PWR short press, -1 BOOT press
     // any interaction this frame (for boredom / dimming)
     bool any;
 } input_t;

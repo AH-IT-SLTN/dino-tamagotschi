@@ -78,12 +78,24 @@ void audio_set_volume(int percent) {
 // ------------------------------------------------------------ synthesis (core 1)
 static float s_sine[1024];
 
-static inline float wave_at(int wave, float ph) {
+// PolyBLEP: smooths the jumps of square and saw waves so their overtones do not
+// fold back below 12 kHz as harsh, unrelated tones (aliasing).
+static inline float blep(float t, float dt) {
+    if (t < dt) { t /= dt; return t + t - t * t - 1.0f; }
+    if (t > 1.0f - dt) { t = (t - 1.0f) / dt; return t * t + t + t + 1.0f; }
+    return 0.0f;
+}
+
+static inline float wave_at(int wave, float ph, float dt) {
     switch (wave) {
     case W_SINE: return s_sine[(int)(ph * 1024.0f) & 1023];
     case W_TRI: return ph < 0.5f ? (4.0f * ph - 1.0f) : (3.0f - 4.0f * ph);
-    case W_SQUARE: return ph < 0.5f ? 0.6f : -0.6f;
-    case W_SAW: return (2.0f * ph - 1.0f) * 0.7f;
+    case W_SQUARE: {
+        float ph2 = ph + 0.5f; if (ph2 >= 1.0f) ph2 -= 1.0f;
+        float v = (ph < 0.5f ? 1.0f : -1.0f) + blep(ph, dt) - blep(ph2, dt);
+        return v * 0.6f;
+    }
+    case W_SAW: return (2.0f * ph - 1.0f - blep(ph, dt)) * 0.7f;
     default: return 0.0f;
     }
 }
@@ -100,8 +112,10 @@ static void pio_setup(void) {
     pio_sm_claim(p1, PICO_AUDIO_SM_MCLK);
     uint off = pio_add_program(p1, &mclk_pio_program);
     mclk_pio_program_init(p1, PICO_AUDIO_SM_MCLK, off, PICO_AUDIO_MCLK);
-    float div = (float)clock_get_hz(clk_sys) / (float)PICO_MCLK_FREQ / 5.0f;
-    pio_sm_set_clkdiv(p1, PICO_AUDIO_SM_MCLK, div);
+    // 5 PIO cycles per MCLK period; a whole-number divider keeps MCLK free of jitter
+    uint32_t sys = clock_get_hz(clk_sys), per = (uint32_t)PICO_MCLK_FREQ * 5u;
+    if (sys % per == 0) pio_sm_set_clkdiv_int_frac(p1, PICO_AUDIO_SM_MCLK, (uint16_t)(sys / per), 0);
+    else pio_sm_set_clkdiv(p1, PICO_AUDIO_SM_MCLK, (float)sys / (float)per);   // fallback
     pio_sm_set_enabled(p1, PICO_AUDIO_SM_MCLK, true);
     // mic in
     pio_sm_claim(p1, PICO_AUDIO_SM_DIN);
@@ -169,8 +183,10 @@ static void core1_main(void) {
                     lp += noise_a * (noise() - lp);
                     v = lp * 1.6f;
                 } else {
-                    ph += f / SR; if (ph >= 1.0f) ph -= (int)ph;
-                    v = wave_at(g->wave, ph);
+                    float dt = f / SR;
+                    if (dt > 0.45f) dt = 0.45f;
+                    ph += dt; if (ph >= 1.0f) ph -= (int)ph;
+                    v = wave_at(g->wave, ph, dt);
                 }
                 // envelope: short attack / release so segments do not click
                 uint32_t att = SR / 200, rel = SR / 60;
@@ -204,21 +220,25 @@ static void core1_main(void) {
         if (smp > 32767) smp = 32767;
         if (smp < -32768) smp = -32768;
         uint32_t word = ((uint32_t)(uint16_t)smp << 16) | (uint16_t)smp;
+        // The TX FIFO holds 8 frames, so we stay up to 8 samples ahead of the codec and a
+        // slow sample never makes the PIO start a frame late (which garbles the sound).
         pio_sm_put_blocking(pout, PICO_AUDIO_SM_DOUT, word);
 
-        // microphone
-        uint32_t in = pio_sm_get_blocking(pin, PICO_AUDIO_SM_DIN);
-        float l = (float)(int16_t)(in >> 16), r = (float)(int16_t)(in & 0xFFFF);
-        dc_l += 0.002f * (l - dc_l);
-        dc_r += 0.002f * (r - dc_r);
-        acc_l += (uint32_t)fabsf(l - dc_l);
-        acc_r += (uint32_t)fabsf(r - dc_r);
-        if (++nblk >= SR / 100) {
-            uint32_t m = (acc_l > acc_r ? acc_l : acc_r) / nblk;
-            s_mic_ring[s_mic_w % MIC_RING] = (uint16_t)(m > 65535 ? 65535 : m);
-            s_mic_w++;
-            acc_l = acc_r = 0;
-            nblk = 0;
+        // microphone: take whatever has arrived, never wait for it
+        while (!pio_sm_is_rx_fifo_empty(pin, PICO_AUDIO_SM_DIN)) {
+            uint32_t in = pio_sm_get(pin, PICO_AUDIO_SM_DIN);
+            float l = (float)(int16_t)(in >> 16), r = (float)(int16_t)(in & 0xFFFF);
+            dc_l += 0.002f * (l - dc_l);
+            dc_r += 0.002f * (r - dc_r);
+            acc_l += (uint32_t)fabsf(l - dc_l);
+            acc_r += (uint32_t)fabsf(r - dc_r);
+            if (++nblk >= SR / 100) {
+                uint32_t m = (acc_l > acc_r ? acc_l : acc_r) / nblk;
+                s_mic_ring[s_mic_w % MIC_RING] = (uint16_t)(m > 65535 ? 65535 : m);
+                s_mic_w++;
+                acc_l = acc_r = 0;
+                nblk = 0;
+            }
         }
     }
 }

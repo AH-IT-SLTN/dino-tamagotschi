@@ -36,6 +36,8 @@ void food_draw(int type, int x, int y, int s);
 void bubble_draw(int x, int y, int food, float t_sec);
 void icon_battery(int x, int y, int percent);
 void icon_bolt(int x, int y);
+void icon_volume(int cx, int y, int step);                       // step 0..3, 0 = off
+void icon_mic(int x, int y, float level, int heard, int muted);  // level 0..1
 
 extern color_t SKIN, SKIN_DARK, SKIN_LIGHT;
 void face_colors(int stage);

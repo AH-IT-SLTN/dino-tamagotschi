@@ -146,13 +146,15 @@ Info:
 UBYTE DEV_Module_Init(void)
 {
     DEV_Delay_ms(100);
-    set_sys_clock_khz(150 * 1000, true);
+    // dino adaptation: 153.6 MHz = 25 x 6.144 MHz, so the codec's MCLK (made by PIO)
+    // uses a whole-number divider and has no jitter (150 MHz needs a fractional one).
+    set_sys_clock_khz(153600, true);
     clock_configure(
         clk_peri,
-        0,                                                
-        CLOCKS_CLK_PERI_CTRL_AUXSRC_VALUE_CLKSRC_PLL_SYS, 
-        150 * 1000 * 1000,                               
-        150 * 1000 * 1000                           
+        0,
+        CLOCKS_CLK_PERI_CTRL_AUXSRC_VALUE_CLKSRC_PLL_SYS,
+        153600 * 1000,
+        153600 * 1000
     );
 
     stdio_init_all();   
