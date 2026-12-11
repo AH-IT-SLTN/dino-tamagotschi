@@ -134,6 +134,31 @@ These could not be tested without the real board and may need a small change in 
    noises count as claps, raise it.
 4. **Shake strength:** `SHAKE_SENSITIVITY_X10`.
 
+## 3D-printed body
+
+The dino's body is designed in FreeCAD and printed in three colours. All files are in the
+repository root:
+
+| File | Colour | Contents |
+| --- | --- | --- |
+| [`Dino.FCStd`](Dino.FCStd) | – | FreeCAD source with all parts, plus placeholders for the board and the battery |
+| [`Zeit_1_Figur_und_Deckel_blau.3mf`](Zeit_1_Figur_und_Deckel_blau.3mf) | blue | body with head, tail and feet (about 110 × 76 × 163 mm), head cover, belly cover |
+| [`Zeit_2_Bauch_gelb.3mf`](Zeit_2_Bauch_gelb.3mf) | yellow | oval belly plate (about 52 × 60 mm) |
+| [`Zeit_3_Stacheln_dunkelblau.3mf`](Zeit_3_Stacheln_dunkelblau.3mf) | dark blue | three spikes for the top of the head (two small, one larger in the middle) |
+
+The 3MF files contain only the shapes (in millimetres), no slicer settings, so choose layer
+height, infill and supports in your slicer as usual.
+
+How it fits together:
+- **Head:** the board sits in the head with the display behind the front window. The
+  **head cover** closes the head from the back (space for the board: 38 × 47 mm, 15.5 mm deep).
+- **Belly:** the battery goes into the body behind the **belly cover**, which closes it from the
+  back. There is room for a 1S LiPo of up to 34 × 10 × 50 mm (for example size 103450).
+- **Belly plate and spikes:** the yellow belly plate goes on the front of the belly, the three
+  spikes go in a row on top of the head.
+- The default skin colour on the screen (`SKIN_R/G/B` in `src/config.h`) matches the blue print;
+  change it there if you print in another colour.
+
 ## Credits and license
 
 The low-level display, QSPI, codec, IMU and power-chip drivers in `src/drivers/waveshare` come
